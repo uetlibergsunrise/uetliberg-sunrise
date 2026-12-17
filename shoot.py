@@ -35,11 +35,18 @@ sunrise = sun(ZURICH.observer, date=today, tzinfo=TZ)["sunrise"]
 target = sunrise + dt.timedelta(minutes=OFFSET_MIN)
 print(f"Sonnenaufgang heute: {sunrise:%H:%M}")
 
-# --- Warten, bis die erste Aufnahme nach Sonnenaufgang fertig ist ---------------
+# --- Bis 9:00 Uhr warten (das Sonnenaufgangsbild ist dann längst fertig) --------
+POST_AT = dt.time(9, 0)
 if not NO_WAIT:
-    wait = (target - dt.datetime.now(TZ)).total_seconds()
+    # Es gibt zwei Cron-Einträge (Sommer-/Winterzeit). Nur der passende läuft weiter.
+    cron = os.getenv("CRON", "")
+    winter = dt.datetime.now(TZ).utcoffset() == dt.timedelta(hours=1)
+    if cron and cron != ("55 7 * * *" if winter else "55 6 * * *"):
+        print("Anderer Cron für Sommer-/Winterzeit – heute nichts zu tun")
+        raise SystemExit(0)
+    wait = (dt.datetime.combine(today, POST_AT, TZ) - dt.datetime.now(TZ)).total_seconds()
     if wait > 0:
-        print(f"Warte {wait / 60:.0f} Minuten …")
+        print(f"Warte {wait / 60:.0f} Minuten bis 9:00 …")
         time.sleep(wait)
 
 image = None
