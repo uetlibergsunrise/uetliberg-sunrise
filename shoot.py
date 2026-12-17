@@ -1,56 +1,73 @@
 """
-Wartet bis Sonnenaufgang (+ Offset) in Zürich, macht einen Screenshot der
-Uetliberg-Roundshot-Webcam, legt ihn im Repo ab und postet ihn in einen Teams-Kanal.
+Wartet bis Sonnenaufgang in Zürich, holt das 360°-Panorama der Uetliberg-Roundshot-Webcam,
+legt es im Repo ab und postet es in einen Teams-Kanal.
 """
 import datetime as dt
+import json
 import os
 import subprocess
 import time
 import urllib.request
-import json
 from zoneinfo import ZoneInfo
 
 from astral import LocationInfo
 from astral.sun import sun
-from playwright.sync_api import sync_playwright
 
 TZ = ZoneInfo("Europe/Zurich")
 ZURICH = LocationInfo("Zürich", "Switzerland", "Europe/Zurich", 47.3769, 8.5417)
-WEBCAM_URL = os.getenv("WEBCAM_URL", "https://uetliberg.roundshot.com/")
-OFFSET_MIN = int(os.getenv("OFFSET_MIN", "10"))  # Roundshot macht ca. alle 10 min ein Bild
+CAM = "https://uetliberg.roundshot.com"
+SIZE = os.getenv("SIZE", "half")  # quarter = 2169 px, half = 4338 px, full = 8676 px breit
+OFFSET_MIN = int(os.getenv("OFFSET_MIN", "0"))  # Minuten nach Sonnenaufgang
 WEBHOOK = os.environ["TEAMS_WEBHOOK_URL"]
 REPO = os.environ["GITHUB_REPOSITORY"]
 BRANCH = os.getenv("GITHUB_REF_NAME", "main")
 NO_WAIT = os.getenv("NO_WAIT") == "1"
 
+
+def get_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+
 today = dt.datetime.now(TZ).date()
 sunrise = sun(ZURICH.observer, date=today, tzinfo=TZ)["sunrise"]
 target = sunrise + dt.timedelta(minutes=OFFSET_MIN)
+print(f"Sonnenaufgang heute: {sunrise:%H:%M}")
 
-wait = (target - dt.datetime.now(TZ)).total_seconds()
-print(f"Sonnenaufgang heute: {sunrise:%H:%M}, Screenshot um {target:%H:%M}")
-if wait > 0 and not NO_WAIT:
-    print(f"Warte {wait / 60:.0f} Minuten …")
-    time.sleep(wait)
+# --- Warten, bis die erste Aufnahme nach Sonnenaufgang fertig ist ---------------
+if not NO_WAIT:
+    wait = (target - dt.datetime.now(TZ)).total_seconds()
+    if wait > 0:
+        print(f"Warte {wait / 60:.0f} Minuten …")
+        time.sleep(wait)
 
-# --- Screenshot ------------------------------------------------------------
+image = None
+for attempt in range(40):  # max. ~40 min nachfassen
+    images = [i for i in get_json(f"{CAM}/structure.json")["images"] if i.get("status") == "finished"]
+    if NO_WAIT:
+        image = max(images, key=lambda i: i["datetime"])
+        break
+    after = [i for i in images if i["datetime"] >= target.timestamp()]
+    if after:
+        image = min(after, key=lambda i: i["datetime"])
+        break
+    time.sleep(60)
+if image is None:
+    raise SystemExit("Keine Aufnahme nach Sonnenaufgang gefunden")
+
+taken = dt.datetime.fromtimestamp(image["datetime"], TZ)
+img_src = image["structure"][SIZE]["url_full"]
+full_src = image["structure"]["full"]["url_full"]
+print(f"Aufnahme {taken:%H:%M}: {img_src}")
+
+# --- Panorama herunterladen und ins Repo pushen -----------------------------------
 os.makedirs("shots", exist_ok=True)
 path = f"shots/{today.isoformat()}.jpg"
-with sync_playwright() as p:
-    browser = p.chromium.launch()
-    page = browser.new_page(viewport={"width": 1920, "height": 1080})
-    page.goto(WEBCAM_URL, wait_until="networkidle", timeout=90_000)
-    # Cookie-Banner wegklicken, falls vorhanden
-    for label in ("Akzeptieren", "Accept", "OK", "Alle akzeptieren"):
-        btn = page.get_by_role("button", name=label)
-        if btn.count():
-            btn.first.click()
-            break
-    page.wait_for_timeout(8_000)  # Panorama fertig laden lassen
-    page.screenshot(path=path, type="jpeg", quality=85)
-    browser.close()
+req = urllib.request.Request(img_src, headers={"User-Agent": "Mozilla/5.0"})
+with urllib.request.urlopen(req, timeout=120) as r, open(path, "wb") as f:
+    f.write(r.read())
 
-# --- Ins Repo pushen, damit Teams eine öffentliche Bild-URL hat --------------
 subprocess.run(["git", "config", "user.name", "sunrise-bot"], check=True)
 subprocess.run(["git", "config", "user.email", "sunrise-bot@users.noreply.github.com"], check=True)
 subprocess.run(["git", "add", path], check=True)
@@ -60,7 +77,7 @@ time.sleep(15)
 
 img_url = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/{path}"
 
-# --- In Teams posten -----------------------------------------------------------
+# --- In Teams posten -------------------------------------------------------------
 card = {
     "type": "message",
     "attachments": [{
@@ -73,11 +90,14 @@ card = {
                 {"type": "TextBlock", "size": "Medium", "weight": "Bolder",
                  "text": f"🌅 Sonnenaufgang Uetliberg – {today:%d.%m.%Y}"},
                 {"type": "TextBlock", "isSubtle": True, "spacing": "None",
-                 "text": f"Sonnenaufgang {sunrise:%H:%M} · Aufnahme {dt.datetime.now(TZ):%H:%M}"},
+                 "text": f"Sonnenaufgang {sunrise:%H:%M} · Aufnahme {taken:%H:%M} · 360°"},
                 {"type": "Image", "url": img_url, "size": "Stretch",
-                 "selectAction": {"type": "Action.OpenUrl", "url": WEBCAM_URL}},
+                 "selectAction": {"type": "Action.OpenUrl", "url": full_src}},
             ],
-            "actions": [{"type": "Action.OpenUrl", "title": "Live-Webcam öffnen", "url": WEBCAM_URL}],
+            "actions": [
+                {"type": "Action.OpenUrl", "title": "Panorama in voller Auflösung", "url": full_src},
+                {"type": "Action.OpenUrl", "title": "Live-Webcam", "url": CAM},
+            ],
         },
     }],
 }
