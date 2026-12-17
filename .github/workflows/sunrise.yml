@@ -2,8 +2,9 @@ name: Uetliberg Sonnenaufgang
 
 on:
   schedule:
-    # 02:47 UTC = vor dem frühesten Sonnenaufgang im Sommer; das Skript wartet dann selbst
-    - cron: "47 2 * * *"
+    # 9:00 Uhr Zürich: 06:55 UTC im Sommer, 07:55 UTC im Winter. Das Skript wählt den passenden und wartet bis 9:00.
+    - cron: "55 6 * * *"
+    - cron: "55 7 * * *"
   workflow_dispatch:
     inputs:
       no_wait:
@@ -17,7 +18,7 @@ permissions:
 jobs:
   shoot:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,4 +28,5 @@ jobs:
       - run: python shoot.py
         env:
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          CRON: ${{ github.event.schedule }}
           NO_WAIT: ${{ inputs.no_wait && '1' || '0' }}
