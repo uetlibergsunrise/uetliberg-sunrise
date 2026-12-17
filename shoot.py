@@ -71,7 +71,7 @@ with urllib.request.urlopen(req, timeout=120) as r, open(path, "wb") as f:
 subprocess.run(["git", "config", "user.name", "sunrise-bot"], check=True)
 subprocess.run(["git", "config", "user.email", "sunrise-bot@users.noreply.github.com"], check=True)
 subprocess.run(["git", "add", path], check=True)
-subprocess.run(["git", "commit", "-m", f"Sonnenaufgang {today}"], check=True)
+subprocess.run(["git", "commit", "-m", f"Sonnenaufgang {today}"])  # kein Fehler, falls Bild schon da
 subprocess.run(["git", "push"], check=True)
 time.sleep(15)
 
