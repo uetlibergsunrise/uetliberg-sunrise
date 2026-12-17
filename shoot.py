@@ -75,7 +75,7 @@ subprocess.run(["git", "commit", "-m", f"Sonnenaufgang {today}"], check=True)
 subprocess.run(["git", "push"], check=True)
 time.sleep(15)
 
-img_url = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/{path}"
+img_url = full_src  # volle Auflösung direkt von Roundshot (8676 px)
 
 # --- In Teams posten -------------------------------------------------------------
 card = {
