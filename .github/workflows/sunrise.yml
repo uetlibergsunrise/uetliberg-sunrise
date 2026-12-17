@@ -1,0 +1,32 @@
+name: Uetliberg Sonnenaufgang
+
+on:
+  schedule:
+    # 02:47 UTC = vor dem frühesten Sonnenaufgang im Sommer; das Skript wartet dann selbst
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+    inputs:
+      no_wait:
+        description: "Sofort auslösen (zum Testen)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright astral
+          playwright install --with-deps chromium
+      - run: python shoot.py
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          NO_WAIT: ${{ inputs.no_wait && '1' || '0' }}
